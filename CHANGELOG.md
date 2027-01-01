@@ -1,0 +1,193 @@
+# Changelog
+
+## [Unreleased]
+
+- 建立 Cargo workspace 与 crate 占位骨架。
+- 记录开工前决策：Steamworks 大厅/P2P + peerlink 备用、Windows 首发、首期 Steam Cloud、买断 5 元、Gitee 私有仓库、纯 Rust 原生 GUI。
+- 新增多商店发布准备：Steam / Microsoft Store / TapTap 渠道矩阵、账号资质清单、`docs/publishing/` 文档与待确认问题 T1–T6。
+- 多商店确认：正式名 `snake-ss`；全渠道免费；Microsoft Store 个人账号先发，TapTap 个人主体目标申请版号正式上线；Steam 暂缓；记录 TapTap 个人版号资质冲突。
+- TapTap 路线确认 B：个人主体 + 免费试玩/预约，无版号、无内购、不正式上线。
+- 2026-12-31：确定项目采用 GPL-3.0 开源许可证；创建 Gitee 公开仓库 https://gitee.com/eecccm/snake-ss 。
+- 2026-12-31：P1 单机垂直切片落地：
+  - `snake-core` 完整规则状态机、出生槽位与确定性随机、录像导出/完整性校验/任意帧重建（19 个单元测试通过）。
+  - `snake-ai` 简单/普通/困难三档 AI，逐 AI 独立难度、只读公开盘面、固定局面可复现（6 个测试通过）。
+  - `snake-gui` + `apps/snake-desktop`：纯 Rust 原生 GUI（eframe/egui 0.31.1 + wgpu），首页/大厅占位/离线练习设置/对局/结算/录像库/回放/设置；四主题、中文字体、虚拟方向键+右键拖动+触控板滑动+键盘可选快捷键、本地自动保存与回放校验（含无窗口全页面渲染回归测试，共 3 个测试）。
+  - 修复 `snake-core` 两处测试与实现口径：预留格仅认 `pending.effective_frame > frame`；撞他人身体测试用例摆位；`game.rs` 测试模块路径修正。
+- 2026-12-31：P2 起步——`snake-net` 房间基础层（23 个单元测试通过，纯离线无网络 IO）：
+  - `rules`：PSK、6 位码字符集与生成、昵称/房间名白名单校验、聊天文本规范化。
+  - `device`：`device_id` 计算、PoP 与跨套件绑定签名载荷、公钥指纹、TOFU 映射规则。
+  - `lobby`：等待大厅状态机（玩家/观众入房、同设备限制、就绪、R158/R159 门禁、3 秒自动开始倒计时及取消重排、AI 补位与系列赛恢复、观众转玩家、强制释放保留席位、回到等待大厅、事件/错误 JSON 标签形状）。
+  - 口径：事件顺序为成员变化事件在前、倒计时取消/重排事件在后；房间重名自动追加 `#2`、`#3`…；AI 名称使用协议格式 `AI-<easy|normal|hard>-<序号>`；不接入任何商店 SDK，能力直接内置。
+- 2026-12-31：P2 续——`snake-net` 握手与防暴力限流（`cargo test -p snake-net` 35 个通过，其中新增 12 个）：
+  - `guards`：单连接 PSK 5 次失败（1/2/4/8 秒退避、第 5 次关闭）；设备级按 `device_id` 固定 24h 周期累计与 60→120→240→480→900 秒冷却（周期到期立即清空、认证成功清零）；IP 固定 10 秒全局建连窗口（≤60 新建 / ≤32 未认证）与同 IP 连续 `pop_invalid` 满 10 次触发 5 秒冷却。
+  - `handshake`：`auth_challenge`/`hello`/`join_rejected` 消息结构、版本门禁（proto=3、client_ver≥6.4.0）、挑战 30 秒过期、双公钥与 `device_id` 校验、PoP 回调验签、TOFU 与跨套件交叉签名 `binding_proof`、设备冷却/连接退避/PSK 校验状态机。
+  - `device`：TOFU 在交叉签名后同时保留双套件公钥可信映射，切回原套件无需重复证明。
+  - 口径：签名与 PSK 派生暂由 `CryptoVerifier`/`psk_verify` 回调注入，真实算法后续接入成熟库。
+- 2026-12-31：P2 续——`snake-net` 真实密码学实现 `crypto`（`cargo test -p snake-net` 41 个通过，其中新增 6 个）：
+  - 新增依赖（GPL-3.0 兼容审计通过，详见 `third_party/licenses/snake-net-crypto-audit.md`）：`ed25519-dalek 2.2`、`sm2 0.14`、`sm3 0.5`、`argon2 0.5`、`hkdf 0.13`、`subtle 2.6`、`getrandom 0.3`。
+  - `DeviceIdentity`：系统 CSPRNG 生成 Ed25519 + SM2 双长期密钥，私钥/公钥 hex 导出与恢复，稳定 `device_id`；`sign` / `sign_pop_hex` / `binding_proof` 交叉签名。
+  - `RealCryptoVerifier`：Ed25519 严格验签与 SM2（GM/T 0003，DistID `1234567812345678`）验签，接入 `Handshake`。
+  - PSK 确认值：标准套件 Argon2id（19 MiB/t=2/p=1，32B），国密套件 HKDF-SM3（32B），上下文绑定套件/角色/nonce/device_id，恒定时间比对；`verify_hello_psk_proof` 供握手回调直接使用。
+  - 测试覆盖双套件真实握手认证、错误口令退避、伪造 PoP 拒绝且不计 PSK 失败、跨套件 TOFU 需 `binding_proof` 及交叉签名通过。
+- 2026-12-31：P2 续——`snake-net` 设备身份文件落盘 `identity`（`cargo test -p snake-net` 48 个通过，其中新增 7 个）：
+  - `load_or_create_identity(dir)`：首次生成 Ed25519 + SM2 双私钥并原子写入 `identity-ed25519.key` / `identity-sm2.key`，同时写 `device_identity.json`（schema `snake-device-identity/1`、`device_id`、双公钥 hex、双公钥指纹，不含私钥）。
+  - 后续加载校验 `device_id` 与自检记录：记录缺失/损坏可由有效私钥重建；记录与私钥不一致返回 `RecordMismatch{field}`；只有一套私钥返回 `PartialIdentity{missing}`；只有记录没有私钥返回 `RecordWithoutKeys`，均不自动重建身份。
+  - 写入采用临时文件 + `rename`；Unix 密钥文件 `0600`、新建目录 `0700`；`serde_json` 由 dev 依赖转为运行时依赖（许可证不变）。
+  - 测试覆盖首次生成与重载、缺少任一私钥拒绝重建、记录缺失/损坏重建、只有记录拒绝、非法私钥拒绝、记录不一致拒绝、Unix 权限检查。
+- 2026-12-31：P2 续——`snake-net` 邀请票据账本 `invite`（`cargo test -p snake-net` 54 个通过，其中新增 6 个）：
+  - `InviteBook`：主机用房间套件对应的设备私钥（标准 Ed25519 / 国密 SM2）签名票据，载荷绑定 `ticket_id`、角色、6 位房间号/观战码与过期时间（TTL 60~3600 秒，默认 600 秒）；房间销毁时丢弃账本即全部失效；
+  - 玩家票据一次性（`check` 不消耗、成功发出 `welcome` 后 `consume` 才标记已用，口令错误等失败尝试不消耗）；观战票据有效期内可重复使用；
+  - 手动短串 `SNK-S <P|S> <6位码> <短票据> <房间口令>`（短票据 6~8 位 ASCII 字母数字，生成 8 位并排除 `0/O/1/I`）；一键链接 `snake-ss://invite?ticket=snkt1:<hex(JSON)>&code=<6位码>&role=<P|S>`；
+  - 当前边界：一键链接暂未携带加密口令 `pw_enc`，打开后仍需手动输入口令；`hello.invite_ticket` 同时接受 6~8 位短票据或 `snkt1:` 签名令牌；
+  - 测试覆盖双套件签验签/篡改拒绝、短串与链接往返、一次性/可复用/过期边界、错误主机公钥/套件、TTL 与码/口令校验、畸形输入与口令脱敏。
+- 2026-12-31：P2 续——`snake-net` 房间准入与邀请权限 `admission`（`cargo test -p snake-net` 61 个通过，其中新增 7 个）：
+  - `Visibility`（公开/私人/隐藏）与锁定的 `RoomAdmissionConfig`：房间号/观战码合法且互异、TTL 60~3600 秒、热点混合房禁止公开；
+  - 隐藏房只认有效签名票据（短票据或令牌），直接输码 `invite_required`；公开/私人支持码+口令或票据；仅公开房支持大厅卡片省略 6 位码；
+  - 邀请权限：隐藏房仅房主；私人/公开房按 `allow_member_invite`；对局中玩家邀请不签发、观战仅房主；每名非房主成员 5 秒 1 次频控（房主豁免），失败请求不占额度；
+  - 检查不消耗、成功发出 `welcome`/转职成功后由 `commit_join`/`consume_claim` 消耗玩家票据；隐藏房观众转玩家须一次性玩家票据；提供 `to_join_reject_reason` 映射；
+  - 测试覆盖配置校验、隐藏房与普通房加入、公开/私人规则、权限矩阵、频控、转职票据共 7 个。
+- 2027-01-01：P2 续——`snake-net` 房间会话层 `session`（`cargo test -p snake-net` 69 个通过，其中新增 8 个）：
+  - 新增 `RoomSession`（持有 `Lobby`、`RoomAdmission`、房间套件 `sig_algo` 与主机验票公钥）：把握手认证产物 `AuthenticatedIdentity` 接入入房、观众转玩家与邀请签发；不解析 JSON、不验签 PoP、不校验 `psk_proof`（由调用方先完成握手/口令认证）。
+  - `admit_hello`：先做大厅预检（阶段、系列赛锁、同设备同角色、玩家/观众席容量、中途观战开关），再调用 `RoomAdmission::verify_join` 并 `commit_join`，最后 `Lobby::join_human/join_spectator`；返回 `JoinGrant { role, pid/sid, name, visibility, events }`，失败不消耗票据、不改大厅。
+  - `switch_spectator_to_player`：按已认证观众 `device_id` 定位观战席；先查同设备任一玩家席位（`role_already_active` 且不消耗票据），再查阶段/系列赛锁/席位，隐藏房须一次性玩家票据（缺失 `invite_required`、已用 `invite_used`），普通房无票通过；成功才消耗票据并转职，返回 `SwitchGrant { pid, name, visibility, events }`。
+  - `requester_for` 按 `device_id` 判定在房成员/房主；`issue_invite` / `issue_invite_for` 以当前大厅阶段作为 `playing` 委托 `RoomAdmission::issue_invite`（权限、5 秒频控（房主豁免）、签名）。
+  - 当前边界：`rejoin_token` 原席恢复、`welcome`/`room_config` 消息生成与 `switch_role` 的 `psk_proof` 校验仍待后续接入；同设备同角色重复入房返回 `role_already_active`。
+  - 测试覆盖公开/私人码与大厅卡片、隐藏房一次性票据与失败不消耗、隐藏房观战票据复用/转职票据缺失/已用、普通房无票转职、同设备冲突先于票据检查且不消耗、阶段/系列赛/容量/重复角色门禁、权限矩阵与频控、关闭成员邀请共 8 个。
+- 2027-01-01：P2 续——`snake-net` 重连令牌 `rejoin` 并接入 `session`（`cargo test -p snake-net` 77 个通过，其中新增 8 个）：
+  - 新增 `rejoin` 模块：`RejoinBook` 签发不透明随机令牌 `rj1:<64 位小写 hex>`（32 字节系统 CSPRNG），绑定 `RejoinSeat::{Player{pid},Spectator{sid}}` 与 `device_id`；同席位重签作废旧令牌，`resolve` 同时校验令牌与设备，支持 `revoke`/`revoke_token`/`token_for`；房间销毁丢弃账本即全部失效。
+  - `RoomSession` 接入玩家原席恢复：`admit_hello` 先尝试 `rejoin_token`——同设备玩家令牌命中且原席位仍在、当前离线时调用 `Lobby::player_reconnected` 恢复原 `pid`/昵称/席位（系列赛锁定也可回，隐藏房无需新票）；玩家已在线返回 `role_already_active`；席位不存在则作废旧令牌并按新成员处理；无效/换设备令牌按新成员处理（隐藏房仍受票据约束）。
+  - `JoinGrant` 新增 `rejoin_token: Option<String>`：新玩家入房时签发并随欢迎流程下发，原席重连沿用原令牌；观众暂不签发/不恢复原席（`SpectatorSlot` 尚无在线状态）。
+  - 测试覆盖令牌格式/设备绑定/错误设备、同席位重签与作废、多席位独立与 JSON 形状（4 个），以及会话层玩家隐藏房原席恢复（掉线/保留席位/系列赛锁定）、换设备/伪造令牌按新成员、在线重复令牌拒绝、强释后旧令牌作废并重签（4 个）。
+- 2027-01-01：P2 续——`snake-net` 观众重连令牌与原席恢复（`cargo test -p snake-net` 81 个通过，其中新增 4 个）：
+  - `lobby`：`SpectatorSlot` 新增 `online` 字段；新增 `Lobby::spectator_disconnected` / `spectator_reconnected`（保留原 `sid` 与席位、掉线/重连按 `spectator_changed` 取消并重排自动开始倒计时；离线重复掉线返回新增 `SpectatorNotOnline`，离线席位仍占用同设备同角色名额）。
+  - `session`：新观众入房签发绑定 `RejoinSeat::Spectator{sid}` 的 `rejoin_token`；`admit_hello` 接入观众原席恢复（同设备令牌命中、原席仍在且离线 → `spectator_reconnected` 恢复原 `sid`/昵称；本局已开局且 `allow_midgame_spectate=false` 时原在房观众仍可恢复，新观众仍被拒绝；原席在线返回 `role_already_active`；原席已不存在则作废旧令牌按新成员处理）；新增 `RoomSession::leave_spectator` 在移除观战席时作废旧令牌。
+  - `SwitchGrant` 新增 `rejoin_token`：观众转玩家成功后作废旧观战令牌并为新玩家席位签发新令牌。
+  - 当前边界：观众的 `spectator_restored` / `spectator_disconnected` 线协议消息、房主提前释放观众的令牌保留/等待队列、`welcome`/`room_config` 消息生成仍在后续实现。
+- 2027-01-01：P2 续——`snake-net` 线协议消息 `messages`（`cargo test -p snake-net` 85 个通过，其中新增 4 个）：
+  - 新增 `ProtocolMessage`（带 `type` 标签）：`welcome`、`room_config`、`spectator_restored`、`spectator_queued`、`spectator_wait_cancelled`。
+  - `WelcomeMessage::for_grant` / `for_switch_grant`：由 `Lobby` + `JoinGrant`/`SwitchGrant` + `WelcomeContext`（`tick_ms/match_id/seed/board/cipher/config_digest/series_*` 由调用方注入）生成完整欢迎消息，含玩家/观众名册、`join_seq`、AI 难度、在线/就绪/保留/退出状态、观战在线状态、系列赛字段与 `rejoin_token`；`into_waiting_next_lobby()` 支持 v6.4 观战等待态（`spectating=false, waiting_next_lobby=true`）。
+  - `RoomConfigMessage` + `compute_config_digest`：输出锁定配置与 `config_version="6.4.0"`；摘要覆盖大厅配置、准入配置（含可见性/6 位码/邀请开关/票据 TTL）与口令哈希，输出 `sha256:<64 hex>`；`RoomSession::config_digest(psk)` 复用。
+  - 观战恢复线协议结构 `SpectatorRestored` / `SpectatorQueued` / `SpectatorWaitCancelled` 按方案字段与枚举值序列化；仅生成消息，不做发送、传输与 `release_spectator` 状态机。
+- 2027-01-01：P2 续——`snake-net` 聊天限流与幂等去重 `chat`（`cargo test -p snake-net` 93 个通过，其中新增 8 个）：
+  - 新增 `ChatLimiter`：按成员键（建议 `device_id`，同设备玩家+观众共享）维护连续计数与限流期；相邻成功消息间隔 >3 秒清零（恰好 3 秒仍算连续短间隔）；连续短间隔累计第 3 条从发出时刻起算 3 秒限流，期间每 0.5 秒最多 1 条，满 3 秒恢复 3 条额度；被拒消息不改变限流状态；`chat_throttled` 输出 `retry_after_ms/limit_state/burst_count/reset_after_ms`。
+  - 新增 `ChatDedupe`：键为 `(ChatSender, client_msg_id)`，命中返回首次原确认并置 `duplicate=true`（即使文本不同）、不重复计限流；默认 24 小时软下限，可配置容量上限并先清过期再按 LRU 强制淘汰、累计 `forced_evictions_total` 告警计数；`migrate_spectator_to_player` 迁移最近 24 小时去重记录。
+  - 新增 `ChatHub::submit`：校验 `allow_chat`/`lobby_channel`/房间阶段/频道角色，随后幂等去重 → 文本规范化 → 限流；返回 `ChatSubmit { ack, normalized_text }`（重复请求 `normalized_text=None`，调用方不广播/不写缓冲/不写录像）；`on_switch_role` 清零连续计数、保留剩余冷却并迁移去重记录；`ProtocolMessage` 增加 `chat_ack`/`chat_throttled`。
+  - 当前边界：仅实现离线规则与消息体，频道投递、大厅 40 条环形缓冲与重连补发、录像写入、传输层仍待后续。
+  - 测试覆盖突发/0.5 秒间隔/3 秒解除、>3 秒清零与恰好 3 秒边界、被拒不占额度与重复返回原确认、发送者作用域去重、24 小时清理与容量 LRU 告警、转职迁移/冷却保留/计数清零、开关/阶段/角色校验、`chat_ack`/`chat_throttled` JSON 往返共 8 个。
+- 2027-01-01：P2 续——`snake-net` 聊天频道投递与等待大厅环形缓冲 `chat_room`（`cargo test -p snake-net` 98 个通过，其中新增 5 个）：
+  - 新增 `ChatRoom`：局内 `chat_msg` 玩家频道投递所有在线玩家（房主/玩家）与全部在线观众，观众频道仅投递在线观众；`record_in_match_chat=true` 供调用方写入单局录像，等待大厅消息恒为 `false`。
+  - 等待大厅 `lobby_chat_msg` 全员可见，内存环形缓冲保留最近 40 条（`LOBBY_CHAT_HISTORY_MAX`），进对局停用但不清空；`msg_seq` 独立递增、`msg_id` 复用聊天确认编号。
+  - `backfill_lobby_recent(phase, network_reconnect)` 仅在等待大厅 + 网络掉线重连 + 聊天/大厅频道开启 + 缓冲非空时返回 `lobby_chat_recent { msgs, truncated }`；新加入、主动退出/判负保留席位后凭令牌回归不补发。
+  - `RoomSession` 的 `JoinGrant` 新增 `network_reconnect`：在座（Active）玩家网络掉线恢复与观众有效令牌恢复为 `true`，新加入及 Reserved/Withdrawn 席位回归为 `false`。
+  - `ProtocolMessage` 增加 `chat_msg` / `lobby_chat_msg` / `lobby_chat_recent`；幂等重复请求 `delivery=None`，不重复投递、不入缓冲、不写录像；`ChatRoom::on_switch_role` 委托 `ChatHub` 迁移去重并保留冷却。
+  - 当前边界：仅生成消息体与收件人列表，不做真实网络发送/加密与录像落盘；等待大厅消息仍不进入任何录像字段。
+  - 测试覆盖频道隔离与在线过滤、45 条大厅消息只留最近 40 条及补发资格、禁用大厅/禁用聊天不缓冲不补发（3 个），会话层重连标识（1 个），三类新消息 JSON 形状与往返（1 个）。
+- 2027-01-01：P2 续——`snake-net` 单局聊天录像归档与哈希 `chat_log`（`cargo test -p snake-net` 101 个通过，其中新增 3 个）：
+  - 新增 `MatchChatLog`：只收录首次成功的局内 `chat_msg`（玩家/观众频道），幂等重复、重复 `msg_id` 与等待大厅消息均不入账；每局可 `clear()` 隔离。
+  - `ChatLogEntry` 记录 `msg_id/client_msg_id/from_role/from_id/name/channel/text/ts/frame`，不含 `device_id` 与双公钥；`full_log()` 生成结算后下发的 `ChatLogFull { messages }`，含观众消息与中途加入前历史。
+  - `chat_sha256` 采用跨平台确定性二进制编码（域 `snake-chat-log/1` + 大端长度前缀字段），输出 64 位小写 hex；`ChatLogFull` 与 `MatchChatLog` 重算一致，并写入固定参考向量测试。
+  - `ProtocolMessage` 增加 `chat_log_full` 线协议消息；限制：不落盘、不传输，未接入 P1 离线练习录像 schema。
+  - 测试覆盖大厅/重复不入账与清空隔离、哈希确定性与字段/顺序敏感、`chat_log_full` JSON 往返且无敏感身份字段。
+- 2027-01-01：P2 续——`snake-net` 被释放观众恢复与优先等待队列 `spectator_queue`（`cargo test -p snake-net` 106 个通过，其中新增 5 个）：
+  - 新增 `SpectatorQueue`：`release` 登记被提前释放观众与原令牌到期时间；`request_rejoin` 按房间阶段、`allow_midgame_spectate` 与观战席位余量裁决立即恢复（`reason=rejoin`）或进入 FIFO 队列（满席 `seat_full` 或禁中途观战 `waiting_next_lobby=true`）。
+  - `on_slot_freed` 与 `on_return_lobby` 清理过期记录并自动恢复原 `sid`：空位触发 `wait_queue`，本局结束回大厅触发 `next_lobby`；等待大厅恢复预置 `lobby_backfilled=true` 与 `network_reconnect=true`，供聊天层补发大厅最近 40 条。
+  - 令牌到期边界 `now >= expires_at`：待重连记录静默移除，入队记录输出 `spectator_wait_cancelled(token_expired)`；取消/退出输出 `cancelled`/`left`；`forget_device` 避免同设备新观众重入后旧令牌重复恢复。
+  - 当前边界：纯离线队列状态机，尚未接入 `Lobby`/`RoomSession`/`RejoinBook` 与 `spectator_left` 广播/发送层。
+- 2027-01-01：P2 续——`snake-net` 对局内掉线超时投票状态机 `vote`（`cargo test -p snake-net` 114 个通过，其中新增 8 个）：
+  - 新增 `VoteBoard`（纯离线）：非主机玩家掉线等待重连，超时后按“当前在线且未处于掉线等待中的真人（除目标，AI 无票）”生成 `eligible[]` 并发 `vote_start`；每轮窗口 20 秒，`decide` 仅本轮 `eligible` 可投（`forfeit` / `keep_waiting`），错误码 `already_voted` / `vote_closed` / `vote_cooldown` / `not_eligible`。
+  - 判负票严格过半立即 `vote_result(forfeit=true, early_closed_reason="majority")`；剩余 `eligible` 全投完 `vote_result(forfeit=false, early_closed_reason="all_voted")` 并进入 30 秒冷却；到期 `tick` 将未投按继续等待结算（`timed_out=true`）并冷却；冷却期满自动开启下一轮（`auto=true`，无轮数上限）。
+  - 窗口内有效投票人掉线 `on_voter_disconnected`：从本轮 `eligible[]`/分母剔除、作废已投票、广播 `vote_eligible_update` 并即时重算过半/全投完；`eligible` 清空 → `vote_result(early_closed_reason="no_valid_voter", removed_voters[])`、不冷却但保持暂停，待有投票权真人恢复在线自动开新一轮；被剔除者下一轮才参与。
+  - 多人掉线各事项独立；`reconnected(target_pid)` 关闭其事项并取消冷却/待开启投票；`VoteResult` 含每票 `voter_pid/alive/choice/voted`、`eligible/eligible_count`、`removed_voters`、`forfeit/timed_out/early_closed_reason/cooldown_until_ms`；`ProtocolMessage` 新增 `vote_start`/`vote_eligible_update`/`vote_result`。
+  - 当前边界：纯离线状态机，未接 `paused.pending[]`/`resumed` 广播、`player_forfeit` 结算、中继同意暂停冻结、录像事件落盘与传输层。
+- 2027-01-01：P2 续——`snake-net` 系列赛计分、资格与摘要账本 `series`（`cargo test -p snake-net` 122 个通过，其中新增 8 个）：
+  - 新增 `SeriesLedger` / `SeriesConfig`：`first_to_n`（N=1~7，默认 3）胜者胜场 +1、平局不加，有资格者达 N 胜即完成夺冠；`fixed_rounds`（M=2~9，默认 3）胜者 +3 分，平局仅当时存活者各 +1、全场无存活则所有在房未判负 `active` 各 +1（过滤 `withdrawn`/已移除），打满 M 局按总分结算；`casual`/`standalone` 不累计且不写 `series_summary`。
+  - 新增资格与选择接口：`add_player` 真人与 AI 同权；`set_withdrawn` 保留积分但暂停冠军资格，回归恢复；`last_choice_prompt` + `apply_last_choice(FinishNow|Continue)` 处理唯一有资格真人的 30 秒选择；唯一有资格者为 AI 时自动成为冠军。
+  - 新增终止与摘要：`finish_normal` 按已打局数正常结算（含房主掉线、0 局 `zero_rounds_all_tied`、无资格者 `no_qualified_players`、并列 `tied`、唯一有资格者冠军）；`abort` 记 `aborted` 无冠军且保留已完成各局与积分；`SeriesSummary { series_id, series_mode, rounds_played, rounds[], standings[], series_status, series_complete, series_winner, termination_reason, no_champion_reason }` 可 JSON 序列化，`should_write_summary()` 仅在 `first_to_n`/`fixed_rounds` 结束时为真。
+  - 当前边界：纯离线账本，未接房间席位锁、开局门禁、选择 30 秒定时器、录像库落盘/清理配额与保存端标记。
+- 2027-01-01：P2 续——`snake-net` 掉线暂停协调器与中继同意暂停冻结 `pause`（`cargo test -p snake-net` 128 个通过，其中新增 6 个）：
+  - 新增 `PauseCoordinator`：`on_disconnect(pid, wait_ms, now, frame)` 登记掉线并输出 `paused(reason=disconnect|multi_disconnect, who, deadline_ms, frame, pending[])`，每项 `PausedPending { target_pid, deadline_ms, vote_round, vote_deadline_ms?, cooldown_until_ms? }`；同时把该掉线者从其他事项进行中的投票轮剔除并按 `VoteBoard::on_voter_disconnected` 重算；重复掉线返回空。
+  - `on_reconnect(pid, now, frame)` 关闭事项并输出更新后的 `paused` 或全部清空时的 `resumed { frame }`；`decide(...)` 判负移除事项后同步输出 `paused`/`resumed`；`tick(...)` 推进等待/投票/冷却计时并附带 `paused` 更新；`game_paused()` 在 pending 非空或中继暂停期间为真。
+  - 中继同意暂停：`relay_consent_begin(request_id, now)` 冻结 `VoteBoard` 与所有截止时间，`relay_consent_end(now)` 解除并累计冻结时长（封顶 30 秒）；`tick` 在 30 秒上限到达时自动解除并用 `PauseTick.relay_consent_expired` 通知调用方；逻辑时间→墙钟偏移使等待重连、投票窗口、冷却全部顺延；中继暂停期间的 `decide` 仍按冻结逻辑时间处理。
+  - `ProtocolMessage` 增加 `paused` / `resumed`（`PauseReason`/`PausedPending`/`Paused`/`Resumed`）；当前边界：纯离线协调器，未接 `player_forfeit` 结算/录像/发送层与 `relay_consent_pause/resume` 传输、未改 `Lobby`/`RoomSession`。
+- 2027-01-01：P2 续——`snake-net` 中继候选同意与 30 秒超时状态机 `relay_consent`（`cargo test -p snake-net` 135 个通过，其中新增 7 个）：
+  - 新增 `RelayConsentManager`：候选仅在线/公网可达/非房主/桌面端，排除本房间拒绝名单与当前已选中继，按 pid 升序选择；`auto_accept=true` 直接 `relay_elected(auto=true)`，无候选返回 `Exhausted`。
+  - 对局中弹窗先 `relay_consent_pause`（`expires_ms=now+30000, reason="relay_consent"`）再单播 `relay_consent_req { room_id, host_pubkey, expires_ms, request_id }`；等待大厅只发 req；`relay_consent(accept)` 或 `tick` 30 秒超时后 `relay_consent_resume(result, next_candidate)`；同意发 `relay_elected`，拒绝/超时记录拒绝名单并推进下一候选（新 request_id/期限，自动同意候选直接当选）；迟到/错误候选人/无请求分别返回 `LateResponse`/`CandidateMismatch`/`NoActiveRequest` 且不二次结算。
+  - `ProtocolMessage` 增加 `relay_consent_req` / `relay_consent` / `relay_consent_pause` / `relay_consent_resume` / `relay_elected`；当前边界：未接 `PauseCoordinator`（由调用方收到 Pause/Resume 事件调用 `relay_consent_begin/end`）、未生成 `relay_changed`/路径切换/内嵌 relay 启动、无真实发送与录像。
+- 2027-01-01：P2 续——`snake-net` 观众离席与房主提前释放观战席位协调器 `spectator_exit`（`cargo test -p snake-net` 141 个通过，其中新增 6 个）：
+  - 新增 `SpectatorExitCoordinator`：等待大厅观众掉线登记 `now+wait_ms` 倒计时，对局中掉线不启动倒计时；同设备 `spectator_reconnected` 取消等待；`release_spectator(requester, target_sid, now, phase)` 依次校验 `NotHost`/`NotInLobby`/`NotPendingSpectator`，成功后清除待重连并输出 `spectator_left(host_released_disconnected)`，原令牌未过期时登记 `SpectatorQueue::release` 保留原 sid 至原 `expires_at`。
+  - `tick_lobby_timeout(now, phase)` 在等待大厅到期输出 `spectator_left(lobby_timeout)`（不登记恢复队列）；`on_return_lobby(allow_midgame_spectate, now)` 对关闭中途观战时未重连观众输出 `spectator_left(round_end_unreconnected)`，开启时从回大厅时刻启动等待大厅倒计时。
+  - `ProtocolMessage` 增加 `spectator_left { sid, reason }`（`SpectatorLeftReason::{HostReleasedDisconnected, LobbyTimeout, RoundEndUnreconnected}`）；当前边界：纯离线协调器，未改 `Lobby`/`RejoinBook`/成员列表/黑名单/票据/观战席计数，未接发送层与 `kick` 的 `use_release_spectator`。
+- 2027-01-01：P2 续——`snake-net` 踢人/拉黑与解除拉黑协调器 `kick`（`cargo test -p snake-net` 149 个通过，其中新增 8 个）：
+  - 新增 `KickCoordinator`：维护本房玩家/观众名册快照、阶段（`RoomPhase`）、`allow_midgame_spectate`、`max_spectators`、`series_locked` 与 `series_generation`，按 `device_id` 维护拉黑名单（`BanEntry { device_id, role, pid, sid, name, banned_at_ms, series_generation }`）。
+  - `kick_confirmation` 与 `execute_kick` 共用校验：`not_host` / `cannot_kick_host` / `target_not_found`；等待大厅可踢玩家或观众，但掉线等待重连中的玩家拒绝 `target_pending_reconnect`（v6.0 Q3 A）、掉线倒计时中的观众拒绝 `use_release_spectator`（v6.2 Q8 C）；对局中只能踢观众（玩家 `player_not_kickable_in_game`，含离线保留席位玩家），对局中掉线保留席位的观众可踢并立即释放（R134）。
+  - 被踢玩家一律保留原 pid/昵称/原席位（`Reserved`，占名额，非系列赛同样保留 v5.7 Q8 B）；观众立即移出观战席；目标设备进入拉黑名单（再次 `hello` 拒 `kicked`，仅 `unban` 或房间销毁解除）。踢人确认清单列出同设备在本房全部其他身份（在线、掉线等待、保留席位、`withdrawn`、观众在线/掉线等待），无活跃会话的保留身份也列出（R166/R172）。
+  - 同设备另一会话联动断开 `LinkedEffect`：对局中玩家立即按 `voluntary_forfeit` 判负离房并保留席位/积分；等待大厅玩家按大厅主动退出（非系列赛释放席位、系列赛锁定期间保留席位/积分）；观众立即释放观战席；原处于掉线等待/投票/冷却的会话取消等待并进入 `pending_removals`（v6.0 Q5 A）；仅离线保留/`withdrawn` 身份时只拉黑不联动。
+  - `unban(requester_pid, device_id)`：只移除拉黑，不豁免口令/票据。观众：大厅或对局中允许中途观战且观战席有空位可立即再观战，席满 `spectator_full`、对局中关闭中途观战 `midgame_spectate_disabled`；玩家：等待大厅（含系列赛锁定可回原席）`can_rejoin_now=true` 且 `seat_reserved/preserved_pid`，对局中 `round_in_progress`；跨系列赛（`series_generation` 变化）`new_series_since_ban=true`。
+  - `device_fingerprint(device_id)=SHA-256("snake-device-fp/1" ‖ device_id)` 前 16 位小写 hex 用于 `member_kicked.device_fp`（不暴露 `device_id` 原文）；`ProtocolMessage` 增加 `kicked` / `member_kicked` / `session_evicted` / `member_unbanned`，`KickOutcome::kicked_message/member_kicked/evictions` 与 `UnbanOutcome::to_member_unbanned` 生成对应消息体。
+  - 当前边界：纯离线协调器，不持有积分/票据/`rejoin_token`/暂停与投票状态机，`player_forfeit`/`leave_lobby`/`spectator_left` 广播由对应层按 `LinkedEffect` 生成，`MemberUnbanned.preserved_series_score` 由系列赛账本填；未改 `Lobby`/`RoomSession`/`RejoinBook`，未接发送层与录像；测试 7 个（`kick`）+ `messages` 1 个四类消息 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 对局判负离房协调器 `forfeit`（`cargo test -p snake-net` 156 个通过，其中新增 7 个）：
+  - 新增 `ForfeitCoordinator`（`new/begin_match/return_to_lobby/in_match/roster/forfeited_by/remaining_players/is_active/is_forfeited`），对局中维护本局在房玩家名册与本局 `forfeited_by[]`；`return_to_lobby` 与下一次 `begin_match` 清空上一局判负记录。
+  - `forfeit(pid, reason, frame, series_score_before)`：主动退出（`voluntary_forfeit`，含已死亡玩家 v6.4 Q24 A）与掉线超时投票判负（`disconnect_forfeit`）同权，生成 `player_forfeit { reserved_seat: true, remaining_players, continued, ... }`，其余玩家继续对局；`forfeit_via_same_device_kick` 供 `kick::LinkedEffect::PlayerMatchForfeit` 联动（`voluntary_forfeit` + `via_same_device_kick=true`）。
+  - 只剩 1 名在房玩家时 `continued=false` 且 `last_player_remaining=true`（立即停止 tick 进入 `last_player_remaining` 结算）；剩 0 名时 `continued=false` 且不附 `last_player_remaining`；`ForfeitOutcome.forfeited_by` 即 `end.forfeited_by[]` 累计值。
+  - 拒绝口径：等待大厅退出/观众离席 `not_in_match`，非名册 `unknown_player`，重复判负 `already_forfeited`，房主 `host_disband_required`（房主对局中只能“退出并解散房间”走 `host_disbanded`）。
+  - `ProtocolMessage` 增加 `player_forfeit`（`ForfeitReason::{VoluntaryForfeit, DisconnectForfeit}`、`PlayerForfeit`，`series_score_before/via_same_device_kick/last_player_remaining` 为 `None` 时不序列化）。
+  - 当前边界：纯离线协调器，不计算胜负/分数/积分、不改 `Lobby`/`RejoinBook` 席位与票据、不做 `end` 结算/录像/发送/存活追踪；测试 6 个（`forfeit`）+ `messages` 1 个 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 对局结算 `end` 与房间销毁 `room_closing` 离线规则 `settle`，并修正掉线投票判负语义（`cargo test -p snake-net` 164 个通过，其中新增 8 个）：
+  - 新增 `settle` 模块：`PlayerResult` / `SettleInput`（含 `standalone(...)` 便捷构造）/ `SettleError`（`empty_roster`/`duplicate_pid`/`non_contiguous_pids`/`unknown_forfeited_pid`）/ `settle_match(&SettleInput, EndReason)` / `closing_for_end_end_reason` / `closing_for_end`。
+  - 正常结束（`normal`/`time_up`/`board_full`/`last_player_remaining`）复用 `snake-core` 统一 `decide`，仅输入仍在房且未判负玩家（含已死亡）；判负类结束（`disconnect_forfeit`/`voluntary_forfeit`/`host_disbanded`）在其余仍存活且未判负玩家中比最高分（唯一最高胜、同分或无存活平局，已死亡者保留分数不参与）；`aborted` 为 `aborted/null`。
+  - `ProtocolMessage` 增加 `end`（`EndMessage`、`EndReason`、`EndOutcome`）与 `room_closing`（`RoomClosing`、`RoomClosingReason`：`host_closed`/`host_disbanded`/`aborted`/`host_disconnect_forfeit`/`host_lobby_timeout` 及对应构造器）；`forfeited_by[]` 升序去重，`scores[]`/`series_score[]` 按 pid 升序，系列赛字段由 `SeriesLedger` 注入。
+  - 口径修正：`ForfeitCoordinator::forfeit(..., DisconnectForfeit, ...)` 按 v5.0 Q3 A 立即结束本局（`continued=false`，不附 `last_player_remaining`），由 `settle` 以 `end(reason="disconnect_forfeit")` 对剩余存活玩家结算；`VoluntaryForfeit` 维持继续对局与 `last_player_remaining`。
+  - 依赖：`snake-net` 新增工作区内路径依赖 `snake-core`（自有 GPL-3.0 代码，无新增第三方依赖）。
+  - 当前边界：纯离线规则，不计算系列赛积分/冠军/摘要落盘、不写录像、不改 `Lobby`/席位/票据、不发送消息；测试 7 个（`settle`）+ `messages` 1 个 `end`/`room_closing` JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 开局/回大厅/新系列赛消息组装 `round_flow`（`cargo test -p snake-net` 172 个通过，其中新增 8 个）：
+  - `ProtocolMessage` 新增 `start`（`StartMessage`，含 `room_kind` 与 `snake_core::SpawnAssignment` 出生槽位分配）、`return_lobby`（`ReturnLobbyMessage`）与 `new_series`（`NewSeriesMessage`）。
+  - 新增 `round_flow` 模块：`build_start(&Lobby, &WelcomeContext)`（要求已开局 `Playing` 且注入 `match_id`/`seed`；`room_kind` 按真人数量固化；出生槽位由 `snake_core::assign_spawns` 为在座玩家可复算生成；进行中 `first_to_n`/`fixed_rounds` 携带 `series_locked=true` 与 `series_round_no=已打局数+1`，`casual` 与已结束/中止后的下一局按规则降级）；`build_return_lobby(...)`（`series_locked`、`allow_spectator_to_player = !locked && 有空位`、`can_start_new_series = !locked`、`can_start_standalone = true`、`withdrawn[]` 升序）；`build_new_series(...)`（仅等待大厅、仅 `first_to_n` 1~7 / `fixed_rounds` 2~9，`series::SeriesConfig::validate` 校验）；错误码 `not_in_lobby`/`not_in_match`/`missing_match_context`/`not_enough_players`/`invalid_series_config`。
+  - 当前边界：纯离线消息组装，不推进 tick、不写录像、不改 `Lobby`、不生成 `match_id`/`frame_seed`、不计算系列赛积分、不发送消息；`return_lobby.series_champion` 展示字段未纳入（方案只出现一次、类型未定义）。测试 7 个（`round_flow`）+ `messages` 1 个 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 强制释放保留席位 `seat_release`（`cargo test -p snake-net` 179 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `seat_released`（`SeatReleased { target_pid, reason="host_force_release", remaining_players, seats_free }`、`SeatReleaseReason::HostForceRelease`），不携带判负/拉黑字段。
+  - 新增 `seat_release` 模块：`seat_release_confirmation`（只读确认框：token 失效、不拉黑、不解绑同设备观众、保留系列赛胜场/积分、锁定/重入口径、同设备观众 `sid`/昵称清单与 `requires_same_device_ack`）；`release_reserved_seat`（委托 `Lobby::force_release_seat`，错误码 `not_host`/`not_in_lobby`/`seat_not_releasable`（`target_online`/`would_leave_only_host`/`seat_not_releasable`）/`same_device_ack_required`；成功后撤销 `RejoinBook` 原玩家令牌、`SeriesLedger::set_withdrawn(pid,true)` 并返回唯一有资格真人 `series_choice_prompt`、倒计时取消/重排结果、`start_gate` 门禁状态与 `seat_force_released` 审计事件）。
+  - 当前边界：纯离线协调器，不发送/加密消息、不改观战席/黑名单、不管理隐身观战会话，未给 `SeriesLedger` 增加 `force_released` 展示标记。测试 6 个（`seat_release`）+ `messages` 1 个 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 对局状态 `state` 与输入校验 `match_state`（`cargo test -p snake-net` 186 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `input`（`InputMessage { pid, seq, dir }`）与 `state`（`StateMessage { frame, status, snakes[{pid, alive, head, body, dir, score}], foods, corpse_foods?, obstacles?, applied_inputs[{pid, dir}] }`、`StateStatus::{Running, Ended}`、`StateSnake`、`StateInput`）；`corpse_foods`/`obstacles` 为方案示例之外的无损扩展，为空时不序列化，故无尸体/无障碍时与方案 §10.1 示例逐字段一致。
+  - 新增 `match_state` 模块：`state_for_game(&Game)` / `state_from_snapshot(&FrameSnapshot, applied)` 组装每 tick 全量状态（`head = body[0]`，空身体回退 `[0,0]`；`head/body/foods/corpse_foods/obstacles` 统一 `[x, y]`）；`InputGate` 实现 §10.2 输入校验（观众 `spectator_input` 断开、未进行 `not_running` 丢弃、未知 pid `unknown_player` 断开、死亡玩家 `player_dead` 拒收不断开且不计违规、`seq <= last_seq` 丢弃并计数满 5 断开、同帧只取第一条、与当前方向相反 `opposite_direction` 丢弃、其余 `Accepted`）；`INPUT_MAX_MESSAGE_BYTES=4096` 与 `input_within_size_limit`。
+  - 当前边界：纯离线校验与组装，不发送/加密消息、不推进 tick、不做传输层分帧与断开动作、不处理 AI 输入与 `decide`。测试 6 个（`match_state`）+ `messages` 1 个 `input`/`state` JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 系列赛唯一有资格者选择流程 `series_choice`（`cargo test -p snake-net` 193 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `series_last_choice_req`（`series_id, target_pid, options:["finish_now","continue"], deadline_ms`）、`series_last_choice`（`series_id, choice`）、`series_last_choice_result`（`series_id, target_pid, choice`，字段取最小必要集）、`series_finished`（`series_id, series_status, series_complete, series_winner`）。
+  - 新增 `series_choice` 模块：`SeriesChoiceGate`（`request`/`tick`/`on_last_choice`/`pending`/`paused_for_host`/`clear`）实现 30 秒 `series_last_choice_req`、`finish_now` 广播 `series_finished`、`continue` 广播 `series_last_choice_result` 并保持 `series_locked=true`、到期（含超时后迟到消息）自动 `finish_now` 且只结算一次并回 `vote_closed`、非房主掉线仍照常 30 秒自动夺冠、唯一有资格者为掉线房主时暂停/取消弹窗等重连（房主掉线超时优先）；`series_finished_message` 供 AI 唯一有资格直接夺冠时生成广播；`SeriesChoiceEvent` 记录 `series_last_choice_request/choice/result/timeout/finished`。
+  - 当前边界：纯离线协调器，不发送/加密消息、不管理计时器、不改 `Lobby` 系列赛锁与席位、不写系列赛摘要独立字段。测试 6 个（`series_choice`）+ `messages` 1 个四类消息 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 等待大厅倒计时冻结/恢复与 `auto_start_*` 广播接线 `lobby_countdown`（`cargo test -p snake-net` 200 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `auto_start_countdown`（`seconds, start_at_ms`）、`auto_start_cancelled`（`reason`）、`auto_start_paused`（`reason: host_disconnected | host_confirm_dialog`, `remaining_ms`）、`auto_start_resumed`（`remaining_ms`）、`auto_start_skip`（`reason: host_skip_countdown`）。
+  - `Lobby`：`Countdown` 增加 `paused: Option<CountdownPause { reason, remaining_ms }>`；`LobbyEvent` 新增 `AutoStartPaused`/`AutoStartResumed`；`LobbyError` 新增 `HostUnavailable("host_unavailable")`；新增 `countdown_paused`/`host_frozen`/`countdown_pause`/`host_open_confirm_dialog`/`host_close_confirm_dialog`。§10.1：倒计时期间房主掉线冻结剩余毫秒并广播 `auto_start_paused(host_disconnected, remaining_ms)`、冻结期间拒绝新玩家加入/观众加入与重连/角色切换（`host_unavailable`）、房主重连广播 `auto_start_resumed(remaining_ms)` 并从剩余毫秒继续、房主离线期间不重排倒计时；房主打开“立即开始”二次确认弹窗 → `auto_start_paused(host_confirm_dialog)`、关闭 → `auto_start_resumed`（重复打开/关闭幂等）；暂停期间 `tick` 不到期；取消倒计时清空暂停态。
+  - 新增 `lobby_countdown` 模块：`lobby_event_to_message`/`countdown_messages` 把大厅事件转成线协议广播消息；`host_open_skip_dialog`/`host_close_skip_dialog` 委托房主确认弹窗；`handle_auto_start_skip` 校验 `not_host`/`not_in_countdown`/`start_requirements_unmet` 后立即开始（`HostInstantStart`）；`is_host_cancel_reason`/`is_host_disconnected_pause`。
+  - 当前边界：纯离线接线，不发送/加密消息、不管理房主掉线超时计时器、不构造 `start` 消息本体、不处理界面弹层；等待大厅其余广播消息（`ready`/`members_updated` 等）仍未定义。测试 6 个（`lobby_countdown`）+ `messages` 1 个五类消息 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 等待大厅成员指令与名册广播接线 `lobby_ops`（`cargo test -p snake-net` 207 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `ready`（`pid, ready`）、`members_updated`（`players[WelcomePlayer], spectators[WelcomeSpectator], round_no, series_locked`）、`member_switched`（`sid, new_pid, name, at_round_no`）、`ai_add`（`count, difficulties[]`，1~3 个且各自难度）、`ai_remove`（`pid`）、`ai_change_difficulty`（`pid, new_difficulty`）。
+  - `Lobby` 新增 `add_ai_batch(actor_pid, &[AiDifficulty], now_ms)`（抽出 `insert_ai` 共用）：先整体校验房主/等待大厅/允许补位/新增后 AI 总数 ≤3/座位数 ≤ `max_players`，失败不改状态；成功只产生一次 `MembersUpdated` 与一次倒计时取消/重排（`ai_roster_changed`）。
+  - 新增 `lobby_ops` 模块：`handle_ready`/`handle_ai_add`（错误优先级 `not_host`→`not_in_lobby`→`ai_disabled_by_host`→`invalid_config(ai_add_count_invalid)`→`ai_limit_reached`→`room_full`，成功返回 `AiAddOutcome{added_pids,events}`）/`handle_ai_remove`/`handle_ai_change_difficulty`；`members_updated_message`/`member_switched_message`（`at_round_no = round_no + 1`）/`roster_broadcasts`/`lobby_broadcasts`（按事件顺序合并 `auto_start_*`、`member_switched`、一条 `members_updated` 最终快照）/`is_roster_event`。
+  - 当前边界：`members_updated` 字段方案未定义，取最小必要集并复用 `welcome` 名册槽位；`ai_add` 的 `count + 各自 difficulty` 合并为 `count + difficulties[]`；纯离线接线，不发送/加密消息、不做 PSK/票据校验（`switch_role` 由 `session` 负责）；`invite_*`/`join_rejected`/`error`/`bye`/`ping`/`pong`/`lobby_query`/`lobby_announce`/`decide` 仍未定义。测试 6 个（`lobby_ops`）+ `messages` 1 个六类消息 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 邀请请求/签发流程 `invite_flow`（`cargo test -p snake-net` 213 个通过，其中新增 6 个）：
+  - `ProtocolMessage` 新增 `invite_request`（`kind: "player"|"spectator"`）、`invite_issued`（`code_kind: "room_code"|"spectator_code"`、`code6`、`psk`、`role`、`visibility`、`short_ticket`、`ticket_uses: 1|"reusable"`、`oneclick_url`、`pw_enc?`、`expires_at`）、`error`（`code`、`msg`、`retry_after_ms?`）。
+  - 新增 `invite_flow` 模块：`check_invite_request` 按“成员 → 隐藏房仅房主 → 成员邀请开关 → 对局中规则 → 席位上限”顺序返回细化错误码（`not_permitted`/`hidden_root_only`/`invite_disabled_by_host`/`game_in_progress`/`host_only_in_game`/`spectate_disabled`/`room_full`/`spectator_full`）；`handle_invite_request`/`handle_invite_request_for` 再委托 `RoomSession::issue_invite`（按 `member_key` 每 5 秒 1 次，玩家/观战合并计数，失败不占额度；房主豁免频控）并组装 `invite_issued`；`invite_issued_from`/`invite_issued_message`；`InviteRequestError` 提供 `code`/`retry_after_ms`/`message_text`/`to_error_message`/`to_protocol_message`。
+  - 当前边界：纯离线接线，不发送/加密消息、不生成口令密文（`pw_enc` 恒 `None`）与二维码、不做 PSK/票据校验；`join_rejected`/`bye`/`ping`/`pong`/`lobby_query`/`lobby_announce`/`switch_role`/`decide` 等尚未定义。测试 5 个（`invite_flow`）+ `messages` 1 个三类消息 JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 掉线裁决 `decide` 上行接线与暂停/投票事件消息映射 `decide_flow`（`cargo test -p snake-net` 220 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `decide`（`choice: forfeit|keep_waiting`、`target_pid`、`vote_round`，投票人身份由连接层确定不写入消息体）。
+  - 新增 `decide_flow` 模块：`vote_event_to_message`/`pause_event_to_message`/`pause_events_to_messages` 把 `PauseEvent` 转成 `vote_start`/`vote_eligible_update`/`vote_result`/`paused`/`resumed`；`vote_error_message` 把 `VoteError` 映射为 `error` 错误码（`vote_closed`/`already_voted`/`vote_cooldown`/`forbidden`）；`handle_decide` 校验真人玩家连接后委托 `PauseCoordinator::decide`，返回应广播消息列表或 `ErrorMessage`。
+  - `PauseCoordinator` 修正：`decide` 判负移除目标与 `on_reconnect` 关闭事项后的 `paused.who` 改取剩余 pending 的首个目标（不再指向已移除/已恢复的 pid），`deadline_ms` 随之对齐；既有暂停测试全部通过。
+  - 当前边界：纯离线接线，不发送/加密消息、不执行 `player_forfeit`/`end` 结算、不推进计时（仍由 `tick` 驱动）；`bye`/`ping`/`pong`/`lobby_query`/`lobby_announce`/`switch_role` 等尚未定义。测试 6 个（`decide_flow`）+ `messages` 1 个 `decide` JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 观众转玩家 `switch_role` 上行接线 `switch_flow`（`cargo test -p snake-net` 227 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `switch_role`（`proto, role="player", psk_proof, invite_ticket?, client_ver`）、`switch_rejected`（`reason`）。
+  - `SwitchRejectReason` 补齐 `bad_psk`（口令复核失败）与 `host_unavailable`（倒计时期间房主掉线冻结，R201），提供 `code()`/`message_text()`；`RoomSession::switch_spectator_to_player` 与 `map_lobby_switch_error` 同步返回 `host_unavailable`（此前被兜底错误映射为 `role_not_spectator`）。
+  - 新增 `switch_flow` 模块：`precheck_switch_role`（`role` 字段/观众身份/同设备玩家席位只读预检）、`handle_switch_role`（预检 → `psk_ok` 口令复核 → `RoomSession::switch_spectator_to_player`，成功返回 `SwitchOutcome { broadcasts, welcome }`，失败返回 `SwitchRoleError::{UnsupportedRole, Rejected(SwitchRejectReason)}`）、`switch_rejected_message`。
+  - 当前边界：纯离线接线，不发送/加密消息、不计算/校验 `psk_proof`（由连接层复核后传入 `psk_ok`）、不重新认证连接；`bye`/`ping`/`pong`/`lobby_query`/`lobby_announce` 等尚未定义，`unban` 仍为房主本地操作。测试 6 个（`switch_flow`）+ `messages` 1 个 `switch_role`/`switch_rejected` JSON 形状/往返。
+- 2027-01-01：P2 续——`snake-net` 邀请频控房主豁免（`cargo test -p snake-net` 227 个通过）：
+  - `RoomAdmission::issue_invite` / `issue_invite_with_entropy`：房主（`requester.is_host`）不检查也不写入 5 秒频控窗口，同一时刻可连续签发玩家与观战邀请；非房主成员仍按 `member_key` 每 5 秒最多 1 次成功签发（玩家/观战合并计数），超限 `invite_rate_limited { retry_after_ms }` 不变。
+  - `invite_flow` 同步：房主连发不再触发频控，延续方案 §10.1 房主不受邀请频控约束的口径。
+- 2027-01-01：P2 续——`snake-net` 局域网大厅发现 `lobby_query` / `lobby_announce` 与公开房间摘要签名 `lobby_discover`（`cargo test -p snake-net` 235 个通过，其中新增 8 个）：
+  - `ProtocolMessage` 新增 `lobby_query`（无字段广播查询）与 `lobby_announce`（`summary`、`sig_algo`、`signer_pubkey`、`signature`）。
+  - 新增 `lobby_discover` 模块：`LobbySummary`（房间名、房主、网络模式、人数/上限、观众/上限、棋盘与 tick、是否需要口令等公开摘要，不含口令/6 位码/私钥）、`build_lobby_summary`、`sign_lobby_announce`/`verify_lobby_announce`（Ed25519 / SM2 主机签名）、`answer_lobby_query`（仅公开且非热点混合房应答，其余返回 `Ok(None)`）、`LobbyAnnouncer`（首次立即、此后每 2 秒到期）、`LobbyDirectory`（按 `room_id` 缓存并 TOFU 固定房主公钥、6 秒未刷新过期、排序列表）。
+  - 当前边界：纯离线模块，不绑定 UDP 端口、不做实际广播收发；房间名/网络模式/棋盘/tick/是否需要口令由 `LobbySummaryParams` 由调用方注入；`bye`/`ping`/`pong` 尚未定义。
+- 2027-01-01：P2 续——`snake-net` 连接保活与主动退出 `heartbeat`（`cargo test -p snake-net` 242 个通过，其中新增 7 个）：
+  - `ProtocolMessage` 新增 `ping`（`t`）、`pong`（`t`）、`bye`（`reason`：`leave_lobby` / `active_quit` / `disconnect`）。
+  - 新增 `heartbeat` 模块：`HeartbeatMonitor` 实现心跳 1 秒/次（首次立即）、3 秒无响应超时（`HEARTBEAT_INTERVAL_MS = 1000`、`HEARTBEAT_TIMEOUT_MS = 3000`）、`pong` 回显校验与 RTT 统计、任意有效报文续命与超时剩余毫秒；`classify_bye` 区分等待大厅退出、非房主对局中主动退出（判负离房）、房主走房间结束/解散流程、观众离席与 `disconnect` 掉线，拒绝阶段/角色错配。
+  - 当前边界：纯离线模块，不发送/加密消息、不维护连接集合、不改大厅/席位/投票/判负状态；超时后断线流程与 `bye` 分派待接入传输层与会话层。
+- 已知待办：P1 人工验收与打包（MSIX/便携包）、商店账号注册、P2 真实传输/对局内规则/peerlink/联机 GUI/Android/Web 仍待续。

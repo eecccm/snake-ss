@@ -1,0 +1,13 @@
+[package]
+name = "snake-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "=0.31.1"
+snake-core = { path = "../snake-core" }
+snake-ai = { path = "../snake-ai" }
+serde = { workspace = true }
+serde_json = { workspace = true }

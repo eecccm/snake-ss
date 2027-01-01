@@ -1,0 +1,25 @@
+# Rust build output
+/target/
+**/target/
+
+# Local env and secrets
+.env
+.env.*
+*.local
+
+# Steam dev app id (never commit release app id config)
+steam_appid.txt
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs / local recordings / build artifacts
+*.log
+*.pdb
+*.dmp
+/dist/
+/out/
+/local_recordings/

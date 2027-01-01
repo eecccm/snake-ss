@@ -1,0 +1,12 @@
+[package]
+name = "snake-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "snake"
+path = "src/main.rs"
+
+[dependencies]
+snake-gui = { path = "../../crates/snake-gui" }
